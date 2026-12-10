@@ -11,10 +11,15 @@ a given wave. Mechanically, it is a cam.
 - A stepped disc read by a pointer traces a true square wave. A flat
   plate can only roll over the steps, so it traces ramps instead.
 
+**Play it:** https://kyclark.github.io/camr/
+
 The page has two modes. **Explore** lets you pick shapes, move the axle,
 compare with a target wave, and listen to the wave as a tone (one turn is
 one cycle). **Puzzles** has twelve levels, each a target wave drawn by a
 hidden solution, with hints and stars.
+
+Besides the ready-made shapes there is **Your own**: a polygon you shape
+by dragging its corners, with 3 to 16 corners. It works in every level.
 
 ## Running it
 
