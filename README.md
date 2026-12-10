@@ -25,10 +25,10 @@ the page in `web/`.
 $ rustup target add wasm32-unknown-unknown
 $ cargo install wasm-bindgen-cli --version 0.2.130 --locked
 $ ./web/build.sh
-$ python3 -m http.server -d web
+$ python3 -m http.server 8080 -d web
 ```
 
-Then open http://localhost:8000. The `wasm-bindgen-cli` version must
+Then open http://localhost:8080 (any free port works). The `wasm-bindgen-cli` version must
 match the `wasm-bindgen` version in `Cargo.toml`.
 
 ## Two ways to read the wave
