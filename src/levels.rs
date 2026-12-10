@@ -254,6 +254,39 @@ mod tests {
         }
     }
 
+    // Every level also offers the player's own shape; its start must not
+    // already pass
+    #[test]
+    fn test_custom_start_solves_nothing() {
+        use crate::geometry::{
+            CUSTOM_START, mount_points, polygon_outline, wave_of,
+        };
+        let pts = mount_points(
+            polygon_outline(&CUSTOM_START).unwrap(),
+            Mount::default(),
+        );
+        for level in &LEVELS {
+            let pct =
+                match_percent(&wave_of(&pts, level.reading), &level.target());
+            assert_eq!(stars(pct), 0, "{} starts at {pct}%", level.name);
+        }
+    }
+
+    // A player's own square solves "Four arches"
+    #[test]
+    fn test_custom_can_solve() {
+        use crate::geometry::{mount_points, polygon_outline, wave_of};
+        let level = LEVELS.iter().find(|l| l.name == "Four arches").unwrap();
+        let corners =
+            [(45.0, 45.0), (-45.0, 45.0), (-45.0, -45.0), (45.0, -45.0)];
+        let pts =
+            mount_points(polygon_outline(&corners).unwrap(), Mount::default());
+        assert_eq!(
+            match_percent(&wave_of(&pts, level.reading), &level.target()),
+            100
+        );
+    }
+
     // Sliders move in whole millimetres and degrees, within their ranges
     #[test]
     fn test_solutions_are_on_the_sliders() {

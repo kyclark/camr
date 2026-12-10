@@ -162,3 +162,57 @@ pub fn plate_at(outline: &[f64], angle: f64) -> f64 {
 pub fn pointer_at(outline: &[f64], angle: f64) -> f64 {
     crate::geometry::pointer(&points(outline), angle).unwrap_or(f64::NAN)
 }
+
+/// A shape the player builds: the outline of the polygon through
+/// `corners` (x, y, x, y, … centred on the shape), mounted, as x, y, …
+#[wasm_bindgen(js_name = customOutline)]
+pub fn custom_outline(
+    corners: &[f64],
+    axle_x: f64,
+    axle_y: f64,
+    turn: f64,
+) -> Result<Vec<f64>, JsError> {
+    let pts = custom(corners, axle_x, axle_y, turn)?;
+    Ok(pts.into_iter().flat_map(|(x, y)| [x, y]).collect())
+}
+
+/// The wave of a shape the player builds
+#[wasm_bindgen(js_name = customWave)]
+pub fn custom_wave(
+    corners: &[f64],
+    axle_x: f64,
+    axle_y: f64,
+    turn: f64,
+    pointer: bool,
+) -> Result<Vec<f64>, JsError> {
+    let pts = custom(corners, axle_x, axle_y, turn)?;
+    let w = crate::geometry::wave_of(&pts, reading(pointer));
+    Ok(w.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect())
+}
+
+/// Where a player's own shape starts, as x, y, …
+#[wasm_bindgen(js_name = customStart)]
+pub fn custom_start() -> Vec<f64> {
+    crate::geometry::CUSTOM_START
+        .iter()
+        .flat_map(|&(x, y)| [x, y])
+        .collect()
+}
+
+fn custom(
+    corners: &[f64],
+    axle_x: f64,
+    axle_y: f64,
+    turn: f64,
+) -> Result<Vec<crate::Point>, JsError> {
+    let outline = crate::geometry::polygon_outline(&points(corners))
+        .ok_or_else(|| JsError::new("a shape needs three corners"))?;
+    Ok(crate::geometry::mount_points(
+        outline,
+        Mount {
+            axle_x,
+            axle_y,
+            turn,
+        },
+    ))
+}

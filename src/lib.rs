@@ -14,7 +14,8 @@ pub mod levels;
 mod wasm;
 
 pub use geometry::{
-    Mount, Part, Point, Reading, SAMPLES, Shape, match_percent, named_target,
-    plate, pointer, stars,
+    CUSTOM_START, Mount, Part, Point, Reading, SAMPLES, Shape, match_percent,
+    mount_points, named_target, plate, pointer, polygon_outline, stars,
+    wave_of,
 };
 pub use levels::{LEVELS, Level, start_shape};

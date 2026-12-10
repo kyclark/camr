@@ -216,35 +216,71 @@ impl Part {
 
     /// The outline with the axle at the origin
     pub fn outline(&self) -> Vec<Point> {
-        let Mount {
-            axle_x,
-            axle_y,
-            turn,
-        } = self.mount;
-        let (s, c) = turn.to_radians().sin_cos();
-        self.shape
-            .outline()
-            .into_iter()
-            .map(|(x, y)| (x * c - y * s - axle_x, x * s + y * c - axle_y))
-            .collect()
+        mount_points(self.shape.outline(), self.mount)
     }
 
     /// The wave over one turn, one value per degree from 0° to 360°.
     /// `None` where a pointer finds no edge (the axle is outside the
     /// shape).
     pub fn wave(&self, reading: Reading) -> Vec<Option<f64>> {
-        let pts = self.outline();
-        (0..=SAMPLES)
-            .map(|i| {
-                let a = (i as f64).to_radians();
-                match reading {
-                    Reading::Plate => Some(plate(&pts, a)),
-                    Reading::Pointer => pointer(&pts, a),
-                }
-            })
-            .collect()
+        wave_of(&self.outline(), reading)
     }
 }
+
+/// Turns an outline (centred on its shape) to its start angle and moves it
+/// so the axle is at the origin
+pub fn mount_points(pts: Vec<Point>, mount: Mount) -> Vec<Point> {
+    let Mount {
+        axle_x,
+        axle_y,
+        turn,
+    } = mount;
+    let (s, c) = turn.to_radians().sin_cos();
+    pts.into_iter()
+        .map(|(x, y)| (x * c - y * s - axle_x, x * s + y * c - axle_y))
+        .collect()
+}
+
+/// The wave of an outline (axle at the origin) over one turn
+pub fn wave_of(pts: &[Point], reading: Reading) -> Vec<Option<f64>> {
+    (0..=SAMPLES)
+        .map(|i| {
+            let a = (i as f64).to_radians();
+            match reading {
+                Reading::Plate => Some(plate(pts, a)),
+                Reading::Pointer => pointer(pts, a),
+            }
+        })
+        .collect()
+}
+
+/// The outline of a shape the player builds: a polygon through `corners`
+/// in order, as points along its edges. `None` for fewer than three
+/// corners or a corner that is not a number.
+pub fn polygon_outline(corners: &[Point]) -> Option<Vec<Point>> {
+    if corners.len() < 3
+        || corners
+            .iter()
+            .any(|(x, y)| !x.is_finite() || !y.is_finite())
+    {
+        return None;
+    }
+    const PER_EDGE: usize = 30;
+    let mut pts = Vec::with_capacity(corners.len() * PER_EDGE);
+    for (i, &(ax, ay)) in corners.iter().enumerate() {
+        let (bx, by) = corners[(i + 1) % corners.len()];
+        for k in 0..PER_EDGE {
+            let t = k as f64 / PER_EDGE as f64;
+            pts.push((ax + (bx - ax) * t, ay + (by - ay) * t));
+        }
+    }
+    Some(pts)
+}
+
+/// Where a player's own shape starts: a lopsided quadrilateral, which
+/// solves no level
+pub const CUSTOM_START: [Point; 4] =
+    [(60.0, 0.0), (0.0, 50.0), (-45.0, 0.0), (0.0, -35.0)];
 
 /// The height of the highest point of `pts` once turned anticlockwise by
 /// `angle` radians about the origin: where a flat plate rests
@@ -477,6 +513,48 @@ mod tests {
         assert_eq!(Shape::from_params("polygon", &[2.0, 50.0]), None);
         assert_eq!(Shape::from_params("blob", &[1.0]), None);
         assert_eq!(Shape::Circle { r: 1.0 }.kind(), "circle");
+    }
+
+    #[test]
+    fn test_custom_square_matches_rect() {
+        let corners =
+            [(45.0, 45.0), (-45.0, 45.0), (-45.0, -45.0), (45.0, -45.0)];
+        let mine = wave_of(
+            &mount_points(polygon_outline(&corners).unwrap(), Mount::default()),
+            Reading::Plate,
+        );
+        let rect = part(Shape::Rect { w: 90.0, h: 90.0 }, 0.0, 0.0, 0.0)
+            .wave(Reading::Plate);
+        for (a, b) in mine.iter().zip(&rect) {
+            assert!(close(a.unwrap(), b.unwrap(), 1e-9));
+        }
+    }
+
+    // A dent shows to the pointer; the plate rides over it
+    #[test]
+    fn test_custom_dent() {
+        let corners = [
+            (50.0, 0.0),
+            (50.0, 50.0),
+            (0.0, 10.0), // the dent, straight up from the axle
+            (-50.0, 50.0),
+            (-50.0, 0.0),
+            (-50.0, -50.0),
+            (50.0, -50.0),
+        ];
+        let pts = polygon_outline(&corners).unwrap();
+        assert!(close(pointer(&pts, 0.0).unwrap(), 10.0, 1e-9));
+        assert!(close(plate(&pts, 0.0), 50.0, 1e-9));
+    }
+
+    #[test]
+    fn test_custom_needs_three_corners() {
+        assert!(polygon_outline(&[(0.0, 0.0), (1.0, 1.0)]).is_none());
+        assert!(
+            polygon_outline(&[(0.0, 0.0), (1.0, 1.0), (f64::NAN, 0.0)])
+                .is_none()
+        );
+        assert!(polygon_outline(&CUSTOM_START).is_some());
     }
 
     #[test]

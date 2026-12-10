@@ -82,7 +82,7 @@ select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:
 
   <section class="rig" aria-label="The rig and its waveform">
     <div class="cell">
-      <div class="cellhead"><b>The part</b><span>drag to move the axle</span></div>
+      <div class="cellhead"><b>The part</b><span id="dragHint">drag to move the axle</span></div>
       <div class="fig" id="stageBox"><svg id="stage" role="img" aria-label="The shape turning on its axle, with the follower resting on top"></svg></div>
     </div>
     <div class="cell">
@@ -152,7 +152,12 @@ const SHAPES = {
   polygon:  {name: 'Polygon', params: [['n', 'Sides', 3, 8, 1, 3], ['r', 'Radius', 20, 90, 1, 70]]},
   reuleaux: {name: 'Reuleaux', params: [['w', 'Width', 30, 150, 1, 110]]},
   step:     {name: 'Stepped disc', params: [['R', 'Big radius', 30, 90, 1, 80], ['r', 'Small radius', 10, 90, 1, 40], ['n', 'Steps', 1, 4, 1, 1]]},
+  custom:   {name: 'Your own', params: []},
 };
+// Your own shape: its corners, in mm, centred on the shape
+const startCorners = () => { const f = camr.customStart(), c = []; for (let i = 0; i < f.length; i += 2) c.push([f[i], f[i + 1]]); return c; };
+const okCorners = c => Array.isArray(c) && c.length >= 3 && c.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));
+const MAX_CORNERS = 16, CORNER_LIMIT = 100;
 const PRESETS = [
   ['Circle on its centre', 'flat line', {shape: 'circle', p: {r: 60}, px: 0, py: 0, turn: 0, target: 'none'}],
   ['Circle off centre', 'pure sine', {shape: 'circle', p: {r: 60}, px: -25, py: 0, turn: 0, target: 'sine1'}],
@@ -170,7 +175,7 @@ const unlocked = i => i === 0 || solved(i - 1) || (progress[LEVELS[i].name] || 0
 // The levels, from the Rust core
 const LEVELS = Array.from({length: camr.levelCount()}, (_, i) => ({
   name: camr.levelName(i), brief: camr.levelBrief(i), hints: camr.levelHints(i),
-  shapes: camr.levelShapes(i), mode: camr.levelPointer(i) ? 'pointer' : 'plate',
+  shapes: [...camr.levelShapes(i), 'custom'], mode: camr.levelPointer(i) ? 'pointer' : 'plate',
 }));
 // The target to match, one value per degree, or null
 const named = {};
@@ -181,7 +186,7 @@ function targetWave() {
 }
 const target = () => { const w = targetWave(); return w && w.length ? (t => w[Math.round(t / deg) % (N + 1)]) : null; };
 
-const defaults = () => ({shape: 'circle', p: {}, px: -25, py: 0, turn: 0, mode: 'plate', target: 'sine1', playing: true, speed: 30, angle: 0, pitch: 220, view: 'explore', level: 0});
+const defaults = () => ({shape: 'circle', p: {}, px: -25, py: 0, turn: 0, mode: 'plate', target: 'sine1', playing: true, speed: 30, angle: 0, pitch: 220, view: 'explore', level: 0, corners: startCorners(), sel: -1});
 let S = defaults();
 for (const [k, s] of Object.entries(SHAPES)) S.p[k] = Object.fromEntries(s.params.map(q => [q[0], q[5]]));
 
@@ -194,9 +199,16 @@ if (reduce) S.playing = false;
 const sizes = (cfg = S) => SHAPES[cfg.shape].params.map(q => cfg.p[cfg.shape][q[0]]);
 let flat = new Float64Array(0), pts = [], wave = [], reach = 1;
 function compute() {
-  flat = camr.outline(S.shape, Float64Array.from(sizes()), S.px, S.py, S.turn);
+  const ptr = S.mode === 'pointer';
+  if (S.shape === 'custom') {
+    const c = Float64Array.from(S.corners.flat());
+    flat = camr.customOutline(c, S.px, S.py, S.turn);
+    wave = Array.from(camr.customWave(c, S.px, S.py, S.turn, ptr));
+  } else {
+    flat = camr.outline(S.shape, Float64Array.from(sizes()), S.px, S.py, S.turn);
+    wave = Array.from(camr.wave(S.shape, Float64Array.from(sizes()), S.px, S.py, S.turn, ptr));
+  }
   pts = []; for (let i = 0; i < flat.length; i += 2) pts.push([flat[i], flat[i + 1]]);
-  wave = Array.from(camr.wave(S.shape, Float64Array.from(sizes()), S.px, S.py, S.turn, S.mode === 'pointer'));
   reach = Math.max(...pts.map(([x, y]) => Math.hypot(x, y)));
   const tw = targetWave(), sc = $('score');
   $('banner').hidden = true;
@@ -236,6 +248,7 @@ function drawStage() {
     ${follower}
     <circle cx="${cx}" cy="${cy}" r="9" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/>
     <path d="M${cx - 5} ${cy}h10M${cx} ${cy - 5}v10" stroke="var(--ink)" stroke-width="2"/>
+    ${S.shape === 'custom' ? cornerHandles(scr) : ''}
     <text x="12" y="${H - 12}">turn ${Math.round(S.angle)}°</text>`;
   stage.dataset.k = k; stage.dataset.cx = cx; stage.dataset.cy = cy;
 }
@@ -334,10 +347,44 @@ function bind(id, unit, set) {
   const el = $(id);
   el.addEventListener('input', () => { set(+el.value); $(id + '-out').textContent = el.value + unit; update(); });
 }
+// Where your own shape's corners are, with the axle at the origin
+function mountedCorner([x, y]) {
+  const t = S.turn * deg, s = Math.sin(t), c = Math.cos(t);
+  return [x * c - y * s - S.px, x * s + y * c - S.py];
+}
+function cornerHandles(scr) {
+  return S.corners.map((p, i) => {
+    const [x, y] = scr(mountedCorner(p)), on = i === S.sel;
+    return `<circle data-corner="${i}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${on ? 9 : 7}" fill="${on ? 'var(--hot)' : 'var(--panel)'}" stroke="var(--hot)" stroke-width="3" style="cursor:grab"/>`;
+  }).join('');
+}
+function addCorner() {
+  const c = S.corners; if (c.length >= MAX_CORNERS) return;
+  // Split the longest edge, or the one after the chosen corner
+  let i = S.sel;
+  if (i < 0) { let best = -1; c.forEach((p, j) => { const q = c[(j + 1) % c.length], d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d > best) { best = d; i = j; } }); }
+  const p = c[i], q = c[(i + 1) % c.length];
+  c.splice(i + 1, 0, [Math.round((p[0] + q[0]) / 2), Math.round((p[1] + q[1]) / 2)]);
+  S.sel = i + 1;
+}
+function removeCorner() {
+  const c = S.corners; if (c.length <= 3) return;
+  c.splice(S.sel >= 0 ? S.sel : c.length - 1, 1); S.sel = -1;
+}
 function renderShapeControls() {
   const puzzle = S.view === 'puzzle', allowed = puzzle ? LEVELS[S.level].shapes : Object.keys(SHAPES);
   $('shapes').innerHTML = allowed.map(k => `<button data-shape="${k}" aria-pressed="${k === S.shape}">${SHAPES[k].name}</button>`).join('');
   const spec = SHAPES[S.shape].params, q = S.p[S.shape];
+  $('dragHint').textContent = S.shape === 'custom' ? 'drag corners to reshape; elsewhere to move the axle' : 'drag to move the axle';
+  if (S.shape === 'custom') {
+    const n = S.corners.length;
+    $('params').innerHTML = `<p class="note">Drag the orange corners on the part. Drag anywhere else to move the axle. Tap a corner to choose it; adding splits the edge after it.</p>
+      <div class="chips" style="margin-top:10px">
+        <button data-corners="add" ${n >= MAX_CORNERS ? 'disabled' : ''}>Add a corner</button>
+        <button data-corners="remove" ${n <= 3 ? 'disabled' : ''}>Remove ${S.sel >= 0 ? 'this' : 'a'} corner</button>
+        <button data-corners="reset">Start the shape over</button>
+      </div><p class="note">${n} corners</p>`;
+  } else
   $('params').innerHTML = '<div style="height:8px"></div>' + spec.map(([key, label, min, max, step]) => slider('p-' + key, label, min, max, step, q[key], key === 'n' ? '' : ' mm')).join('');
   for (const [key] of spec) bind('p-' + key, key === 'n' ? '' : ' mm', v => { q[key] = v; });
   $('mount').innerHTML = slider('px', 'Axle across', -50, 50, 1, S.px, ' mm') + slider('py', 'Axle up', -50, 50, 1, S.py, ' mm') + slider('turn', 'Start turned', 0, 359, 1, S.turn, '°');
@@ -369,6 +416,10 @@ function update() {
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.shape) { S.shape = b.dataset.shape; renderShapeControls(); update(); }
+  if (b.dataset.corners) {
+    ({add: addCorner, remove: removeCorner, reset: () => { S.corners = startCorners(); S.sel = -1; }})[b.dataset.corners]();
+    renderShapeControls(); update();
+  }
   if (b.dataset.preset) {
     const p = PRESETS[+b.dataset.preset][2];
     Object.assign(S, {shape: p.shape, px: p.px, py: p.py, turn: p.turn, target: p.target, angle: 0});
@@ -421,7 +472,9 @@ function loadLevel(i) {
   if (!L || !unlocked(i)) return;
   levelWave = Array.from(camr.levelTarget(i));
   Object.assign(S, {level: i, mode: L.mode, shape: L.shapes[0], px: 0, py: 0, turn: 0, angle: 0});
+  S.corners = startCorners(); S.sel = -1;
   for (const k of L.shapes) {
+    if (k === 'custom') continue;
     const start = camr.startSizes(k);
     S.p[k] = Object.fromEntries(SHAPES[k].params.map((q, j) => [q[0], start[j]]));
   }
@@ -448,12 +501,25 @@ addEventListener('hashchange', route);
 
 // Drag on the part to move the axle (the part moves; the axle stays put)
 let drag = null;
-stage.addEventListener('pointerdown', e => { drag = {x: e.clientX, y: e.clientY, px: S.px, py: S.py}; stage.setPointerCapture(e.pointerId); });
+stage.addEventListener('pointerdown', e => {
+  const h = e.target.closest && e.target.closest('[data-corner]');
+  const corner = h && S.shape === 'custom' ? +h.dataset.corner : -1;
+  if (corner >= 0 && S.sel !== corner) { S.sel = corner; renderShapeControls(); }
+  drag = {x: e.clientX, y: e.clientY, px: S.px, py: S.py, corner, from: corner >= 0 ? [...S.corners[corner]] : null};
+  stage.setPointerCapture(e.pointerId); e.preventDefault();
+});
 stage.addEventListener('pointermove', e => {
   if (!drag) return;
   const k = +stage.dataset.k, t = S.angle * deg, dx = (e.clientX - drag.x) / k, dy = -(e.clientY - drag.y) / k;
   // Screen motion of the part, back into the part's own frame
   const ux = dx * Math.cos(t) + dy * Math.sin(t), uy = -dx * Math.sin(t) + dy * Math.cos(t);
+  if (drag.corner >= 0) {
+    // And from the mounted frame back to the shape's own, undoing its start turn
+    const r = S.turn * deg, vx = ux * Math.cos(r) + uy * Math.sin(r), vy = -ux * Math.sin(r) + uy * Math.cos(r);
+    const lim = v => Math.max(-CORNER_LIMIT, Math.min(CORNER_LIMIT, Math.round(v)));
+    S.corners[drag.corner] = [lim(drag.from[0] + vx), lim(drag.from[1] + vy)];
+    update(); return;
+  }
   S.px = Math.max(-50, Math.min(50, Math.round(drag.px - ux))); S.py = Math.max(-50, Math.min(50, Math.round(drag.py - uy)));
   $('px').value = S.px; $('px-out').textContent = S.px + ' mm'; $('py').value = S.py; $('py-out').textContent = S.py + ' mm';
   update();
@@ -465,7 +531,7 @@ let last = performance.now();
 function tick(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (S.playing && S.speed > 0) {
-    S.angle = (S.angle + S.speed * dt) % 360;
+    if (!drag) S.angle = (S.angle + S.speed * dt) % 360;
     const a = $('angle'); if (a) { a.value = Math.round(S.angle); $('angle-out').textContent = Math.round(S.angle) + '°'; }
     draw();
   }
@@ -473,13 +539,15 @@ function tick(now) {
 }
 
 function start(saved) {
-  try { const s = saved && saved.shape ? saved : JSON.parse(localStorage.getItem('camr-explorer') || 'null'); if (s && SHAPES[s.shape]) { const p = S.p; S = Object.assign(defaults(), s); S.p = Object.assign(p, s.p); for (const k in SHAPES) S.p[k] = Object.assign({}, Object.fromEntries(SHAPES[k].params.map(q => [q[0], q[5]])), s.p && s.p[k]); } } catch (e) {}
+  try { const s = saved && saved.shape ? saved : JSON.parse(localStorage.getItem('camr-explorer') || 'null'); if (s && SHAPES[s.shape]) { const p = S.p; S = Object.assign(defaults(), s); S.p = Object.assign(p, s.p); for (const k in SHAPES) S.p[k] = Object.assign({}, Object.fromEntries(SHAPES[k].params.map(q => [q[0], q[5]])), s.p && s.p[k]); if (!okCorners(S.corners)) S.corners = startCorners(); S.sel = -1; } } catch (e) {}
   if (reduce) S.playing = false;
   S.view = 'explore';
   renderShapeControls(); update();
   route();
   requestAnimationFrame(tick);
 }
+// For tests and the browser console
+window.camrDebug = {get S() { return S; }, LEVELS, loadLevel, update};
 window.claude?.hot?.snapshot?.(() => S);
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 }
