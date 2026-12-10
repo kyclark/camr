@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>camr</title>
+<meta name="claude:search" content="An interactive explorer that turns a shape on an axle and draws the waveform its top edge traces over one full turn, like a cam and follower. Pick a circle, ellipse, rectangle, polygon, Reuleaux triangle or stepped disc, drag the axle, compare the trace with a target sine or square wave and a match score, and listen to the wave as a tone. A puzzle mode has twelve levels where you build the hidden shape that draws a target wave, with hints and stars. It looks like a precision instrument: aluminium panels, black ink and an orange trace.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday: a bench instrument to play with, exact but friendly
+   IDEA a cam test rig: a part turning on an axle, a follower riding it, a strip chart recording one turn
+   PICTURE the rig and its chart side by side, the trace drawing in orange as the shape turns
+   COLOUR aluminium ground, black ink, orange #ff4f00 for the follower and trace, grey dashes for the target
+   TYPE Geist 600 display + Geist text
+   LAYOUT laptop: title row, then rig (2/5) and chart (3/5) in one panel, controls in three columns below; phone: title, rig, chart, controls */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#111214,#ececee);--soft:light-dark(#5d6168,#a2a6ad);--line:light-dark(#c9cbcf,#34373c);--part:light-dark(#d6d8dc,#2c2f34);--hot:#ff4f00;--target:light-dark(#2b2e33,#d9dbdf)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px;font-weight:600;text-wrap:balance}
+.lede{margin:0;max-width:64ch;color:var(--soft)}
+.rig{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:20px}
+.cell{background:var(--panel);padding:14px 16px;display:flex;flex-direction:column}
+.cellhead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.cellhead b{font-weight:600}
+.cellhead span{color:var(--soft);font-size:14px}
+.fig{position:relative;min-height:340px;flex:1}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+svg text{font:13px Geist,system-ui,sans-serif;fill:var(--soft);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.cellhead .score{color:var(--ink);font-size:clamp(26px,3vw,34px);font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cellhead .score small{font-size:14px;font-weight:500;color:var(--soft);letter-spacing:0}
+.controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:16px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.box h2{font-size:16px;margin:0 0 10px;font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover{border-color:var(--soft)}
+button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.6em;align-items:center;gap:10px;margin:6px 0}
+.row label{font-size:15px}
+.row output{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--soft);font-size:15px}
+input[type=range]{width:100%;height:44px;accent-color:var(--hot);margin:0}
+select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 10px;width:100%}
+.presets{display:grid;gap:8px}
+.presets button{text-align:left;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 14px;line-height:1.3}
+.presets button em{font-style:normal;color:var(--soft);font-size:14px;text-align:right}
+.presets button[aria-pressed=true] em{color:inherit;opacity:.8}
+.note{font-size:14px;color:var(--soft);margin:10px 0 0}
+.views{display:flex;gap:4px;margin-top:18px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px;width:max-content;max-width:100%}
+.views a{display:flex;align-items:center;min-height:44px;padding:0 18px;border-radius:9px;color:var(--ink);text-decoration:none;font-weight:500}
+.views a[aria-current=page]{background:var(--ink);color:var(--panel)}
+.views a:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.levels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.levels button{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;padding:8px 12px;line-height:1.25;min-height:56px}
+.levels button small{color:var(--soft);font-size:13px}
+.levels button[aria-pressed=true] small{color:inherit;opacity:.8}
+.levels button:disabled{opacity:.45;cursor:not-allowed}
+.stars{color:var(--hot);letter-spacing:1px}
+.brief{margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line)}
+.brief p{margin:0 0 8px}
+.banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:10px;padding:10px 14px;border-radius:10px;background:color-mix(in srgb,var(--hot) 14%,var(--panel));font-weight:500}
+.banner[hidden]{display:none}
+.banner button{background:var(--hot);color:#fff;border-color:var(--hot)}
+.play{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+@media(max-width:900px){.controls{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.controls .box:first-child{grid-column:1/-1}}
+@media(max-width:640px){.levels{grid-template-columns:minmax(0,1fr)}.rig{grid-template-columns:minmax(0,1fr)}.controls{grid-template-columns:minmax(0,1fr)}.fig{min-height:280px}.presets button em{display:none}}
+@media(prefers-reduced-motion:reduce){.fig>svg{transition:none}}
+</style>
+</head>
+<body>
+<main class="band"><div class="wrap">
+  <h1>camr</h1>
+  <p class="lede">Turn a shape on an axle and record how high its top edge rides over one full turn. A circle on its centre draws a flat line; move the axle off-centre and it draws a pure sine.</p>
+  <nav class="views" aria-label="Mode"><a href="#explore" id="vExplore">Explore</a><a href="#puzzles" id="vPuzzles">Puzzles</a></nav>
+
+  <section class="rig" aria-label="The rig and its waveform">
+    <div class="cell">
+      <div class="cellhead"><b>The part</b><span>drag to move the axle</span></div>
+      <div class="fig" id="stageBox"><svg id="stage" role="img" aria-label="The shape turning on its axle, with the follower resting on top"></svg></div>
+    </div>
+    <div class="cell">
+      <div class="cellhead"><b id="chartTitle">Height of the top edge, one turn</b><span class="score" id="score"></span></div>
+      <div class="fig" id="chartBox"><svg id="chart" role="img" aria-label="Waveform over one turn"></svg></div>
+      <div class="banner" id="banner" role="status" hidden></div>
+    </div>
+  </section>
+
+  <section class="controls">
+    <div class="box">
+      <h2 id="box1Title">Try these</h2>
+      <div class="presets" id="presets"></div>
+      <div class="levels" id="levels" hidden></div>
+      <div class="brief" id="brief" hidden>
+        <p id="briefText"></p>
+        <button id="hintBtn">Show a hint</button>
+        <p class="note" id="hints" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="box">
+      <h2>Shape</h2>
+      <div class="chips" id="shapes"></div>
+      <div id="params"></div>
+      <h2 style="margin-top:14px">Axle and start</h2>
+      <div id="mount"></div>
+    </div>
+    <div class="box">
+      <h2>Motion and target</h2>
+      <div class="play">
+        <button id="playBtn" aria-pressed="false">Pause</button>
+        <button id="resetBtn">Start over</button>
+        <button id="listenBtn" aria-pressed="false">Listen</button>
+        <button id="hearBtn" aria-pressed="false" hidden>Hear the target</button>
+      </div>
+      <div id="motion"></div>
+      <div class="row"><label for="mode">Reading</label>
+        <select id="mode" style="grid-column:2/4">
+          <option value="plate">Flat plate on top</option>
+          <option value="pointer">Pointer straight up</option>
+        </select></div>
+      <div class="row" id="targetRow"><label for="target">Target</label>
+        <select id="target" style="grid-column:2/4">
+          <option value="none">No target</option>
+          <option value="sine1">Sine, once a turn</option>
+          <option value="sine2">Sine, twice a turn</option>
+          <option value="sine3">Sine, three times a turn</option>
+          <option value="sine4">Sine, four times a turn</option>
+          <option value="square1">Square, once a turn</option>
+          <option value="square2">Square, twice a turn</option>
+        </select></div>
+      <p class="note" id="modeNote"></p>
+      <p class="note" id="listenNote" aria-live="polite"></p>
+    </div>
+  </section>
+</div></main>
+
+<script type="module">
+import init, * as camr from './pkg/camr.js';
+await init();
+{
+const TAU = Math.PI * 2, N = 360, deg = Math.PI / 180;
+const SHAPES = {
+  circle:   {name: 'Circle', params: [['r', 'Radius', 20, 90, 1, 60]]},
+  ellipse:  {name: 'Ellipse', params: [['a', 'Half width', 20, 90, 1, 70], ['b', 'Half height', 20, 90, 1, 40]]},
+  rect:     {name: 'Rectangle', params: [['w', 'Width', 20, 160, 1, 120], ['h', 'Height', 20, 160, 1, 60]]},
+  polygon:  {name: 'Polygon', params: [['n', 'Sides', 3, 8, 1, 3], ['r', 'Radius', 20, 90, 1, 70]]},
+  reuleaux: {name: 'Reuleaux', params: [['w', 'Width', 30, 150, 1, 110]]},
+  step:     {name: 'Stepped disc', params: [['R', 'Big radius', 30, 90, 1, 80], ['r', 'Small radius', 10, 90, 1, 40], ['n', 'Steps', 1, 4, 1, 1]]},
+};
+const PRESETS = [
+  ['Circle on its centre', 'flat line', {shape: 'circle', p: {r: 60}, px: 0, py: 0, turn: 0, target: 'none'}],
+  ['Circle off centre', 'pure sine', {shape: 'circle', p: {r: 60}, px: -25, py: 0, turn: 0, target: 'sine1'}],
+  ['Ellipse', 'two bumps, nearly a sine', {shape: 'ellipse', p: {a: 70, b: 40}, px: 0, py: 0, turn: 90, target: 'sine2'}],
+  ['Square', 'four arches', {shape: 'rect', p: {w: 100, h: 100}, px: 0, py: 0, turn: 0, target: 'none'}],
+  ['Rectangle', 'deep and shallow dips', {shape: 'rect', p: {w: 130, h: 60}, px: 0, py: 0, turn: 0, target: 'none'}],
+  ['Reuleaux triangle', 'same width, wobbling height', {shape: 'reuleaux', p: {w: 110}, px: 0, py: 0, turn: 0, target: 'sine3'}],
+  ['Stepped disc, pointer', 'a true square wave', {shape: 'step', p: {R: 80, r: 40, n: 1}, px: 0, py: 0, turn: 0, target: 'square1', mode: 'pointer'}],
+  ['Stepped disc, plate', 'a square with ramps', {shape: 'step', p: {R: 80, r: 40, n: 1}, px: 0, py: 0, turn: 0, target: 'square1', mode: 'plate'}],
+];
+let levelWave = [], hintCount = 0, stash = null, progress = {};
+try { progress = JSON.parse(localStorage.getItem('camr-puzzles') || '{}') || {}; } catch (e) {}
+const solved = i => (progress[LEVELS[i].name] || 0) > 0;
+const unlocked = i => i === 0 || solved(i - 1) || (progress[LEVELS[i].name] || 0) > 0;
+// The levels, from the Rust core
+const LEVELS = Array.from({length: camr.levelCount()}, (_, i) => ({
+  name: camr.levelName(i), brief: camr.levelBrief(i), hints: camr.levelHints(i),
+  shapes: camr.levelShapes(i), mode: camr.levelPointer(i) ? 'pointer' : 'plate',
+}));
+// The target to match, one value per degree, or null
+const named = {};
+function targetWave() {
+  if (S.view === 'puzzle') return levelWave;
+  if (!S.target || S.target === 'none') return null;
+  return named[S.target] ??= Array.from(camr.namedTarget(S.target));
+}
+const target = () => { const w = targetWave(); return w && w.length ? (t => w[Math.round(t / deg) % (N + 1)]) : null; };
+
+const defaults = () => ({shape: 'circle', p: {}, px: -25, py: 0, turn: 0, mode: 'plate', target: 'sine1', playing: true, speed: 30, angle: 0, pitch: 220, view: 'explore', level: 0});
+let S = defaults();
+for (const [k, s] of Object.entries(SHAPES)) S.p[k] = Object.fromEntries(s.params.map(q => [q[0], q[5]]));
+
+const $ = id => document.getElementById(id);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (reduce) S.playing = false;
+
+// ---- Geometry, from the Rust core
+// A shape's sizes in slider order
+const sizes = (cfg = S) => SHAPES[cfg.shape].params.map(q => cfg.p[cfg.shape][q[0]]);
+let flat = new Float64Array(0), pts = [], wave = [], reach = 1;
+function compute() {
+  flat = camr.outline(S.shape, Float64Array.from(sizes()), S.px, S.py, S.turn);
+  pts = []; for (let i = 0; i < flat.length; i += 2) pts.push([flat[i], flat[i + 1]]);
+  wave = Array.from(camr.wave(S.shape, Float64Array.from(sizes()), S.px, S.py, S.turn, S.mode === 'pointer'));
+  reach = Math.max(...pts.map(([x, y]) => Math.hypot(x, y)));
+  const tw = targetWave(), sc = $('score');
+  $('banner').hidden = true;
+  if (!tw || !tw.length) { sc.innerHTML = ''; return; }
+  const pct = camr.matchPercent(Float64Array.from(wave), Float64Array.from(tw));
+  sc.innerHTML = `${pct}% <small>match</small>`;
+  if (S.view === 'puzzle') judge(pct);
+}
+
+// ---- Drawing
+const stage = $('stage'), chart = $('chart');
+function drawStage() {
+  const W = stage.clientWidth, H = stage.clientHeight; if (!W || !H) return;
+  const cx = W / 2, cy = H * 0.58, k = Math.min(W * 0.42, H * 0.4) / reach;
+  const t = S.angle * deg, s = Math.sin(t), c = Math.cos(t);
+  const scr = ([x, y]) => [cx + k * (x * c - y * s), cy - k * (x * s + y * c)];
+  const poly = pts.map(p => scr(p).map(v => v.toFixed(1)).join(',')).join(' ');
+  const mark = scr(pts[0]);
+  let follower;
+  if (S.mode === 'plate') {
+    const h = camr.plateAt(flat, t), y = cy - k * h, half = Math.min(W * 0.4, k * reach * 1.05);
+    // The contact point: the outline point that holds the plate up
+    let ci = 0; pts.forEach((p, i) => { if (p[0] * s + p[1] * c > pts[ci][0] * s + pts[ci][1] * c) ci = i; });
+    const cp = scr(pts[ci]);
+    follower = `<rect x="${cx - 5}" y="${Math.max(0, y - 400)}" width="10" height="${Math.max(0, Math.min(400, y) - 4)}" fill="var(--soft)" opacity=".5"/>
+      <rect x="${cx - half}" y="${y - 8}" width="${2 * half}" height="8" rx="2" fill="var(--hot)"/>
+      <circle cx="${cp[0]}" cy="${cp[1]}" r="4" fill="var(--hot)"/>`;
+  } else {
+    const r = camr.pointerAt(flat, t);
+    follower = Number.isNaN(r) ? `<line x1="${cx}" y1="${cy}" x2="${cx}" y2="0" stroke="var(--hot)" stroke-dasharray="4 5" stroke-width="2"/>`
+      : `<line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - k * r}" stroke="var(--hot)" stroke-width="3"/><circle cx="${cx}" cy="${cy - k * r}" r="6" fill="var(--hot)"/>`;
+  }
+  stage.innerHTML = `
+    <line x1="0" y1="${cy}" x2="${W}" y2="${cy}" stroke="var(--line)" stroke-dasharray="2 6"/>
+    <polygon points="${poly}" fill="var(--part)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="${mark[0]}" cy="${mark[1]}" r="4.5" fill="var(--ink)"/>
+    ${follower}
+    <circle cx="${cx}" cy="${cy}" r="9" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/>
+    <path d="M${cx - 5} ${cy}h10M${cx} ${cy - 5}v10" stroke="var(--ink)" stroke-width="2"/>
+    <text x="12" y="${H - 12}">turn ${Math.round(S.angle)}°</text>`;
+  stage.dataset.k = k; stage.dataset.cx = cx; stage.dataset.cy = cy;
+}
+
+function drawChart() {
+  const W = chart.clientWidth, H = chart.clientHeight; if (!W || !H) return;
+  const m = {l: 44, r: 14, t: 16, b: 30}, tf = target();
+  const vals = wave.filter(v => !Number.isNaN(v));
+  if (tf) for (let i = 0; i <= N; i += 5) vals.push(tf(i * deg));
+  // Fit the scale to the wave, at least 20 mm tall so a flat line looks flat
+  const a = Math.min(...vals), b = Math.max(...vals), span = Math.max(b - a, 20), pad = span * 0.15;
+  let lo = a - pad, hi = b + pad;
+  const step = [2, 5, 10, 20, 25, 50, 100].find(s => (hi - lo) / s <= 6) || 100;
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const X = a => m.l + (W - m.l - m.r) * a / 360, Y = v => m.t + (H - m.t - m.b) * (1 - (v - lo) / (hi - lo));
+  const path = (f, from, to) => { let d = '', pen = false; for (let i = from; i <= to; i++) { const v = f(i); if (Number.isNaN(v)) { pen = false; continue; } d += `${pen ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true; } return d; };
+  const now = Math.floor(S.angle) % 361;
+  let g = '';
+  for (let v = lo; v <= hi + 1e-9; v += step) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  const ticks = W < 520 ? [0, 180, 360] : [0, 90, 180, 270, 360];
+  for (const a of ticks) g += `<text x="${X(a)}" y="${H - 8}" text-anchor="${a === 0 ? 'start' : a === 360 ? 'end' : 'middle'}">${a}°</text>`;
+  const tgt = tf ? `<path d="${path(i => tf(i * deg), 0, N)}" fill="none" stroke="var(--target)" stroke-width="2.5" stroke-dasharray="7 6" opacity=".75"/>` : '';
+  const cur = wave[now];
+  chart.innerHTML = `${g}
+    <text x="${m.l}" y="${m.t - 4}" dy="0">mm</text>
+    ${tgt}
+    <path d="${path(i => wave[i], 0, N)}" fill="none" stroke="var(--hot)" stroke-width="2" opacity=".28"/>
+    <path d="${path(i => wave[i], 0, now)}" fill="none" stroke="var(--hot)" stroke-width="3" stroke-linejoin="round"/>
+    <line x1="${X(now)}" x2="${X(now)}" y1="${m.t}" y2="${H - m.b}" stroke="var(--ink)" stroke-opacity=".25"/>
+    ${Number.isNaN(cur) ? '' : `<circle cx="${X(now)}" cy="${Y(cur)}" r="6" fill="var(--hot)" stroke="var(--panel)" stroke-width="2"/>`}`;
+  $('chartTitle').textContent = S.mode === 'plate' ? 'Height of the top edge, one turn' : 'Distance straight up to the edge, one turn';
+}
+
+const draw = () => { drawStage(); drawChart(); };
+
+// ---- Sound: one turn of the wave is one cycle of a tone
+let audio = null;
+function tone() {
+  const tf = target();
+  const src = audio.src === 'target' && tf ? Array.from({length: N + 1}, (_, i) => tf(i * deg)) : wave;
+  const H = 64, re = new Float32Array(H + 1), im = new Float32Array(H + 1);
+  const good = src.slice(0, N).filter(v => !Number.isNaN(v));
+  const mean = good.reduce((a, b) => a + b, 0) / (good.length || 1);
+  let most = 0;
+  for (let h = 1; h <= H; h++) {
+    let a = 0, b = 0;
+    for (let i = 0; i < N; i++) { const x = Number.isNaN(src[i]) ? 0 : src[i] - mean, t = TAU * h * i / N; a += x * Math.cos(t); b += x * Math.sin(t); }
+    re[h] = 2 * a / N; im[h] = 2 * b / N; most = Math.max(most, Math.abs(re[h]), Math.abs(im[h]));
+  }
+  return {wave: audio.ctx.createPeriodicWave(re, im), silent: most < 1e-3};
+}
+function retune() {
+  if (!audio) return;
+  const t = tone(), now = audio.ctx.currentTime;
+  audio.osc.setPeriodicWave(t.wave);
+  audio.gain.gain.setTargetAtTime(t.silent ? 0 : 0.15, now, 0.03);
+  $('listenNote').textContent = t.silent ? 'A flat line has no tone: silence.' : '';
+}
+function listen(src) {
+  if (audio && audio.src !== src) {
+    audio.src = src; retune();
+  } else if (audio) {
+    const a = audio; audio = null;
+    a.gain.gain.setTargetAtTime(0, a.ctx.currentTime, 0.03);
+    setTimeout(() => { try { a.osc.stop(); a.ctx.close(); } catch (e) {} }, 200);
+    $('listenNote').textContent = '';
+  } else {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      gain.gain.value = 0; osc.frequency.value = S.pitch;
+      osc.connect(gain).connect(ctx.destination);
+      audio = {ctx, osc, gain, src};
+      retune(); osc.start(); ctx.resume();
+    } catch (e) { audio = null; $('listenNote').textContent = 'Sound could not start here.'; }
+  }
+  syncSound();
+}
+function syncSound() {
+  const mine = audio && audio.src === 'mine', theirs = audio && audio.src === 'target';
+  $('listenBtn').textContent = mine ? 'Stop sound' : 'Listen';
+  $('listenBtn').setAttribute('aria-pressed', String(!!mine));
+  $('hearBtn').textContent = theirs ? 'Stop sound' : 'Hear the target';
+  $('hearBtn').setAttribute('aria-pressed', String(!!theirs));
+  $('hearBtn').hidden = !target();
+  if (theirs && !target()) listen('target');
+}
+const roStage = new ResizeObserver(draw); roStage.observe($('stageBox'));
+const roChart = new ResizeObserver(draw); roChart.observe($('chartBox'));
+
+// ---- Controls
+function slider(id, label, min, max, step, value, unit) {
+  return `<div class="row"><label for="${id}">${label}</label><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${value}"><output for="${id}" id="${id}-out">${value}${unit}</output></div>`;
+}
+function bind(id, unit, set) {
+  const el = $(id);
+  el.addEventListener('input', () => { set(+el.value); $(id + '-out').textContent = el.value + unit; update(); });
+}
+function renderShapeControls() {
+  const puzzle = S.view === 'puzzle', allowed = puzzle ? LEVELS[S.level].shapes : Object.keys(SHAPES);
+  $('shapes').innerHTML = allowed.map(k => `<button data-shape="${k}" aria-pressed="${k === S.shape}">${SHAPES[k].name}</button>`).join('');
+  const spec = SHAPES[S.shape].params, q = S.p[S.shape];
+  $('params').innerHTML = '<div style="height:8px"></div>' + spec.map(([key, label, min, max, step]) => slider('p-' + key, label, min, max, step, q[key], key === 'n' ? '' : ' mm')).join('');
+  for (const [key] of spec) bind('p-' + key, key === 'n' ? '' : ' mm', v => { q[key] = v; });
+  $('mount').innerHTML = slider('px', 'Axle across', -50, 50, 1, S.px, ' mm') + slider('py', 'Axle up', -50, 50, 1, S.py, ' mm') + slider('turn', 'Start turned', 0, 359, 1, S.turn, '°');
+  bind('px', ' mm', v => { S.px = v; }); bind('py', ' mm', v => { S.py = v; }); bind('turn', '°', v => { S.turn = v; });
+  $('motion').innerHTML = slider('speed', 'Speed', 0, 90, 5, S.speed, '°/s') + slider('angle', 'Turn now', 0, 360, 1, Math.round(S.angle), '°') + slider('pitch', 'Pitch', 55, 880, 1, S.pitch, ' Hz');
+  bind('pitch', ' Hz', v => { S.pitch = v; if (audio) audio.osc.frequency.setTargetAtTime(v, audio.ctx.currentTime, 0.02); });
+  bind('speed', '°/s', v => { S.speed = v; });
+  bind('angle', '°', v => { S.angle = v; S.playing = false; syncPlay(); });
+  $('mode').value = S.mode; $('target').value = S.target;
+  $('presets').hidden = puzzle; $('levels').hidden = !puzzle; $('brief').hidden = !puzzle;
+  $('targetRow').hidden = puzzle; $('mode').disabled = puzzle;
+  $('box1Title').textContent = puzzle ? 'Levels' : 'Try these';
+  $('vExplore').setAttribute('aria-current', puzzle ? 'false' : 'page');
+  $('vPuzzles').setAttribute('aria-current', puzzle ? 'page' : 'false');
+  if (puzzle) { renderLevels(); $('briefText').textContent = `Level ${S.level + 1}, ${LEVELS[S.level].name}: ${LEVELS[S.level].brief}`; showHints(); }
+  $('presets').innerHTML = PRESETS.map(([name, what], i) => `<button data-preset="${i}" aria-pressed="false"><span>${name}</span><em>${what}</em></button>`).join('');
+  syncPlay();
+}
+function syncPlay() { $('playBtn').textContent = S.playing ? 'Pause' : 'Play'; $('playBtn').setAttribute('aria-pressed', String(!S.playing)); }
+function update() {
+  compute(); draw(); retune();
+  $('modeNote').textContent = (S.view === 'puzzle' ? 'This level is read by ' + (S.mode === 'plate' ? 'the plate. ' : 'the pointer. ') : '') + (S.mode === 'plate'
+    ? 'A flat plate rests on the highest point, like a cam follower. Dents are skipped over.'
+    : 'A pointer reads the edge straight above the axle. Dents show up; gaps mean the axle is outside the shape.');
+  syncSound();
+  if (S.view !== 'puzzle') try { localStorage.setItem('camr-explorer', JSON.stringify(S)); } catch (e) {}
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.shape) { S.shape = b.dataset.shape; renderShapeControls(); update(); }
+  if (b.dataset.preset) {
+    const p = PRESETS[+b.dataset.preset][2];
+    Object.assign(S, {shape: p.shape, px: p.px, py: p.py, turn: p.turn, target: p.target, angle: 0});
+    if (p.mode) S.mode = p.mode;
+    Object.assign(S.p[p.shape], p.p);
+    renderShapeControls(); update();
+    document.querySelector(`[data-preset="${b.dataset.preset}"]`).setAttribute('aria-pressed', 'true');
+  }
+  if (b.id === 'playBtn') { S.playing = !S.playing; syncPlay(); }
+  if (b.id === 'resetBtn') { S.angle = 0; draw(); }
+  if (b.id === 'listenBtn') listen('mine');
+  if (b.id === 'hearBtn') listen('target');
+  if (b.dataset.level) loadLevel(+b.dataset.level);
+  if (b.id === 'hintBtn') { hintCount = Math.min(hintCount + 1, LEVELS[S.level].hints.length); showHints(); }
+  if (b.id === 'nextBtn') loadLevel(S.level + 1);
+});
+$('mode').addEventListener('change', e => { S.mode = e.target.value; update(); });
+$('target').addEventListener('change', e => { S.target = e.target.value; update(); });
+
+// ---- Puzzles
+function renderLevels() {
+  $('levels').innerHTML = LEVELS.map((L, i) => {
+    const st = progress[L.name] || 0, open = unlocked(i);
+    const tag = st ? `<span class="stars" aria-label="${st} of 3 stars">${'★'.repeat(st)}${'☆'.repeat(3 - st)}</span>` : open ? 'not solved' : 'locked';
+    return `<button data-level="${i}" aria-pressed="${i === S.level}" ${open ? '' : 'disabled'}><span>${i + 1}. ${L.name}</span><small>${tag}</small></button>`;
+  }).join('');
+}
+function showHints() {
+  const L = LEVELS[S.level];
+  $('hints').textContent = L.hints.slice(0, hintCount).join(' ');
+  $('hintBtn').hidden = hintCount >= L.hints.length;
+  $('hintBtn').textContent = hintCount ? 'Another hint' : 'Show a hint';
+}
+function judge(pct) {
+  const stars = camr.stars(pct);
+  if (!stars) return;
+  const L = LEVELS[S.level], before = progress[L.name] || 0;
+  if (stars > before) {
+    progress[L.name] = stars;
+    try { localStorage.setItem('camr-puzzles', JSON.stringify(progress)); } catch (e) {}
+    renderLevels();
+  }
+  const last = S.level === LEVELS.length - 1, b = $('banner');
+  b.innerHTML = `<span>Solved, <span class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>${stars < 3 ? ' (99% for three stars)' : ''}</span>` +
+    (last ? '<span>That was the last level.</span>' : '<button id="nextBtn">Next level</button>');
+  b.hidden = false;
+}
+function loadLevel(i) {
+  const L = LEVELS[i];
+  if (!L || !unlocked(i)) return;
+  levelWave = Array.from(camr.levelTarget(i));
+  Object.assign(S, {level: i, mode: L.mode, shape: L.shapes[0], px: 0, py: 0, turn: 0, angle: 0});
+  for (const k of L.shapes) {
+    const start = camr.startSizes(k);
+    S.p[k] = Object.fromEntries(SHAPES[k].params.map((q, j) => [q[0], start[j]]));
+  }
+  hintCount = 0;
+  renderShapeControls(); update();
+}
+function route() {
+  const want = location.hash === '#puzzles' ? 'puzzle' : 'explore';
+  if (want === S.view) return;
+  if (want === 'puzzle') {
+    stash = JSON.parse(JSON.stringify(S));
+    S.view = 'puzzle';
+    let first = LEVELS.findIndex((L, i) => !solved(i));
+    loadLevel(first < 0 ? 0 : first);
+  } else {
+    let back = stash;
+    if (!back) try { back = JSON.parse(localStorage.getItem('camr-explorer') || 'null'); } catch (e) {}
+    back = back || defaults();
+    S = Object.assign(defaults(), back, {view: 'explore'});
+    renderShapeControls(); update();
+  }
+}
+addEventListener('hashchange', route);
+
+// Drag on the part to move the axle (the part moves; the axle stays put)
+let drag = null;
+stage.addEventListener('pointerdown', e => { drag = {x: e.clientX, y: e.clientY, px: S.px, py: S.py}; stage.setPointerCapture(e.pointerId); });
+stage.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const k = +stage.dataset.k, t = S.angle * deg, dx = (e.clientX - drag.x) / k, dy = -(e.clientY - drag.y) / k;
+  // Screen motion of the part, back into the part's own frame
+  const ux = dx * Math.cos(t) + dy * Math.sin(t), uy = -dx * Math.sin(t) + dy * Math.cos(t);
+  S.px = Math.max(-50, Math.min(50, Math.round(drag.px - ux))); S.py = Math.max(-50, Math.min(50, Math.round(drag.py - uy)));
+  $('px').value = S.px; $('px-out').textContent = S.px + ' mm'; $('py').value = S.py; $('py-out').textContent = S.py + ' mm';
+  update();
+});
+const endDrag = () => { drag = null; };
+stage.addEventListener('pointerup', endDrag); stage.addEventListener('pointercancel', endDrag);
+
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (S.playing && S.speed > 0) {
+    S.angle = (S.angle + S.speed * dt) % 360;
+    const a = $('angle'); if (a) { a.value = Math.round(S.angle); $('angle-out').textContent = Math.round(S.angle) + '°'; }
+    draw();
+  }
+  requestAnimationFrame(tick);
+}
+
+function start(saved) {
+  try { const s = saved && saved.shape ? saved : JSON.parse(localStorage.getItem('camr-explorer') || 'null'); if (s && SHAPES[s.shape]) { const p = S.p; S = Object.assign(defaults(), s); S.p = Object.assign(p, s.p); for (const k in SHAPES) S.p[k] = Object.assign({}, Object.fromEntries(SHAPES[k].params.map(q => [q[0], q[5]])), s.p && s.p[k]); } } catch (e) {}
+  if (reduce) S.playing = false;
+  S.view = 'explore';
+  renderShapeControls(); update();
+  route();
+  requestAnimationFrame(tick);
+}
+window.claude?.hot?.snapshot?.(() => S);
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>

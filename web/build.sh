@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Builds the Rust core as WebAssembly for the page: writes web/pkg/.
+# Needs the wasm32-unknown-unknown target and wasm-bindgen-cli at the
+# version in Cargo.toml (cargo install wasm-bindgen-cli --version X --locked).
+# Then serve web/ (python3 -m http.server -d web) and open it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cargo build --locked --release --lib --target wasm32-unknown-unknown
+wasm-bindgen --target web --no-typescript --out-dir web/pkg \
+    target/wasm32-unknown-unknown/release/camr.wasm
+ls -l web/pkg

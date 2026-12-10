@@ -1,0 +1,48 @@
+# Checks formatting, then tests and lints camr with the latest stable Rust,
+# for the host and for WebAssembly. Linux only, like the user's other
+# private app repositories.
+#
+# The monthly run catches breakage that comes from new compiler releases
+# rather than from changes here. GitHub pauses scheduled workflows after
+# 60 days without repository activity; re-enable it on the Actions tab if
+# that happens.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Format
+        run: cargo fmt --check
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: wasm32-unknown-unknown
+      - name: Test
+        run: cargo test --locked
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Clippy for WebAssembly
+        run: cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
+      - name: Build for WebAssembly
+        run: cargo build --locked --release --lib --target wasm32-unknown-unknown
