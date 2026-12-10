@@ -143,7 +143,11 @@ pub fn start_sizes(kind: &str) -> Result<Vec<f64>, JsError> {
 }
 
 fn points(flat: &[f64]) -> Vec<crate::Point> {
-    flat.chunks_exact(2).map(|p| (p[0], p[1])).collect()
+    flat.as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[x, y]| (x, y))
+        .collect()
 }
 
 /// Where a flat plate rests on an outline (x, y, x, y, …) turned by
